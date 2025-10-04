@@ -1,0 +1,512 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bollywood Age Gap Visualization 1970-2024</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://d3js.org/d3.v7.min.js"></script>
+    <style>
+        body { font-family: 'Inter', sans-serif; overscroll-behavior: none; }
+        .tooltip {
+            position: absolute; text-align: left; padding: 8px 12px; font-size: 0.875rem;
+            background: #fff; border: 1px solid #ddd; border-radius: 8px; pointer-events: none;
+            opacity: 0; transition: opacity 0.2s; box-shadow: 0 4px 6px rgba(0,0,0,0.1); z-index: 10;
+        }
+        .axis-label { font-size: 14px; font-weight: 500; }
+        .chart-container { width: 100%; height: calc(100vh - 200px); max-height: 800px; }
+        .legend-color-box { width: 15px; height: 15px; display: inline-block; margin-right: 8px; border-radius: 3px; }
+        .hover-line { stroke: #9ca3af; stroke-width: 1px; stroke-dasharray: 4 2; }
+        #visualization circle { cursor: pointer; }
+        .actor-line { fill: none; stroke-width: 2.5px; stroke-linejoin: round; stroke-linecap: round; }
+        .control-btn { padding: 0.5rem 1rem; font-size: 0.875rem; font-weight: 600; border-radius: 9999px; transition: all 0.2s; }
+        .active-btn { background-color: #fff; color: #2563eb; box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.1), 0 1px 2px 0 rgba(0, 0, 0, 0.06); }
+        .inactive-btn { background-color: transparent; color: #4b5563; }
+    </style>
+</head>
+<body class="bg-gray-50 text-gray-800">
+
+<div class="container mx-auto p-4 md:p-8">
+    <header class="text-center mb-8">
+        <h1 class="text-3xl md:text-4xl font-bold text-gray-900">Bollywood Lead Actor Age Gap Analysis</h1>
+        <p class="text-lg text-gray-600 mt-2">Visualizing Romantic Age Gaps in Hindi Cinema (1970-2024)</p>
+    </header>
+
+    <div class="flex flex-wrap justify-center items-center mb-6 space-x-2 bg-gray-200 p-1 rounded-full w-max mx-auto">
+        <button id="verdict-btn" class="control-btn active-btn">By Verdict</button>
+        <button id="rating-btn" class="control-btn inactive-btn">By IMDb Rating</button>
+        <button id="actor-btn" class="control-btn inactive-btn">By Frequent Actor</button>
+        <button id="reset-zoom-btn" class="control-btn inactive-btn" title="Reset Zoom">Reset</button>
+    </div>
+    
+    <div class="flex justify-center mb-4">
+        <div class="flex items-center space-x-2">
+            <label for="actor-filter" class="text-sm font-medium text-gray-700">Filter by Actor:</label>
+            <select id="actor-filter" class="bg-white border border-gray-300 text-gray-900 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2.5">
+                <option selected value="all">All Actors</option>
+            </select>
+        </div>
+    </div>
+
+    <div class="bg-white p-4 sm:p-6 rounded-2xl shadow-lg border border-gray-200">
+        <div id="visualization" class="chart-container relative"></div>
+        <div class="flex flex-wrap justify-center items-center gap-x-8 gap-y-4 mt-4 pt-4 border-t border-gray-200 text-xs text-gray-600">
+            <div id="color-legend"></div>
+        </div>
+    </div>
+
+    <footer class="text-center mt-8 text-sm text-gray-500">
+        <p>Hover for details. **Double-click to zoom in**, **Shift+Double-click to zoom out**. Drag to pan. 🔎</p>
+    </footer>
+</div>
+
+<div id="tooltip" class="tooltip"></div>
+
+<script>
+    const csvData = `Film Name,Year,IMDb Rating,Lead Actor Age at Release,Lead Actress Age at Release,Age Gap (Years),Romance/Family Type,Verdict
+Johny Mera Naam,1970,7.1,Dev Anand (47),Hema Malini (22),25,Father-Daughter Romance,Flop
+Mera Naam Joker,1970,7.8,Raj Kapoor (46),Padmini (37),9,Romance,Flop
+Prem Pujari,1970,6.5,Dev Anand (47),Waheeda Rehman (32),15,Romance,Flop
+Safar,1970,7.9,Dev Anand (47),Sharmila Tagore (26),21,Father-Daughter Romance,Flop
+Caravan,1971,7.4,Jeetendra (29),Hema Malini (23),6,Romance,Flop
+Guddi,1971,8.3,Dharmendra (36),Jaya Bhaduri (23),13,Romance,Flop
+Anand,1971,8.1,Rajesh Khanna (29),Suchitra Sen (39),-10,Romance,Flop
+Seeta Aur Geeta,1972,7,Dharmendra (37),Hema Malini (24),13,Romance,Flop
+Pakeezah,1972,7.7,Raaj Kumar (46),Meena Kumari (39),7,Romance,Flop
+Amar Prem,1972,8,Rajesh Khanna (30),Sharmila Tagore (28),2,Romance,Flop
+Jawani Diwani,1972,6.4,Randhir Kapoor (25),Jaya Bhaduri (24),1,Romance,Flop
+Bobby,1973,7.4,Rishi Kapoor (21),Dimple Kapadia (16),5,Romance,Blockbuster
+Zanjeer,1973,7.4,Amitabh Bachchan (31),Jaya Bhaduri (25),6,Romance,Blockbuster
+Abhimaan,1973,8,Amitabh Bachchan (31),Jaya Bhaduri (25),6,Romance,Super Hit
+Daag,1973,7,Rajesh Khanna (31),Sharmila Tagore (29),2,Romance,Super Hit
+Roti Kapda Aur Makaan,1974,7.4,Manoj Kumar (37),Zeenat Aman (23),14,Romance,Blockbuster
+Chor Machaye Shor,1974,6.7,Shashi Kapoor (36),Mumtaz (27),9,Romance,Super Hit
+Dost,1974,6.9,Dharmendra (39),Hema Malini (26),13,Romance,Super Hit
+Sholay,1975,8.1,Dharmendra (40),Hema Malini (27),13,Romance,Blockbuster
+Deewaar,1975,7.9,Amitabh Bachchan (33),Parveen Babi (26),7,Romance,Blockbuster
+Julie,1975,6.5,Vikram (29),Lakshmi (23),6,Romance,Super Hit
+Khel Khel Mein,1975,7.3,Rishi Kapoor (23),Neetu Singh (17),6,Romance,Hit
+Hera Pheri,1976,7,Amitabh Bachchan (34),Saira Banu (32),2,Romance,Super Hit
+Nagin,1976,6.2,Sunil Dutt (47),Reena Roy (19),28,Father-Daughter Romance,Blockbuster
+Dus Numbri,1976,6.3,Manoj Kumar (39),Hema Malini (28),11,Romance,Blockbuster
+Laila Majnu,1976,6.7,Rishi Kapoor (24),Ranjeeta Kaur (20),4,Romance,Super Hit
+Amar Akbar Anthony,1977,7.3,Amitabh Bachchan (35),Parveen Babi (28),7,Romance,Blockbuster
+Dharam Veer,1977,7,Dharmendra (42),Zeenat Aman (26),16,Romance,Blockbuster
+Hum Kisise Kum Naheen,1977,7.3,Rishi Kapoor (25),Kajal Kiran (19),6,Romance,Super Hit
+Chacha Bhatija,1977,6.3,Dharmendra (42),Hema Malini (29),13,Romance,Super Hit
+Muqaddar Ka Sikandar,1978,7.8,Amitabh Bachchan (36),Raakhee (31),5,Romance,Blockbuster
+Trishul,1978,7.6,Amitabh Bachchan (36),Raakhee (31),5,Romance,Blockbuster
+Don,1978,7.6,Amitabh Bachchan (36),Zeenat Aman (27),9,Romance,Blockbuster
+Satyam Shivam Sundaram,1978,6.2,Shashi Kapoor (40),Zeenat Aman (27),13,Romance,Semi-Hit
+Sargam,1979,7.2,Rishi Kapoor (27),Jaya Prada (17),10,Romance,Blockbuster
+Suhaag,1979,6.7,Amitabh Bachchan (37),Parveen Babi (30),7,Romance,Blockbuster
+Jaani Dushman,1979,6.5,Sunil Dutt (50),Reena Roy (22),28,Father-Daughter Romance,Blockbuster
+Noorie,1979,6.8,Farooq Shaikh (31),Poonam Dhillon (17),14,Romance,Super Hit
+Qurbani,1980,6.9,Feroz Khan (41),Zeenat Aman (29),12,Romance,Blockbuster
+Aasha,1980,6.2,Jeetendra (38),Reena Roy (23),15,Romance,Blockbuster
+Ram Balram,1980,6.6,Dharmendra (45),Rekha (26),19,Romance,Super Hit
+Karz,1980,7.3,Rishi Kapoor (28),Tina Munim (23),5,Romance,Semi-Hit
+Kranti,1981,7.2,Dilip Kumar (59),Hema Malini (33),26,Father-Daughter Romance,Blockbuster
+Love Story,1981,6.8,Kumar Gaurav (21),Vijeta Pandit (14),7,Romance,Blockbuster
+Laawaris,1981,7,Amitabh Bachchan (39),Zeenat Aman (30),9,Romance,Blockbuster
+Ek Duuje Ke Liye,1981,7.5,Kamal Haasan (27),Rati Agnihotri (21),6,Romance,Blockbuster
+Vidhaata,1982,6.5,Dilip Kumar (60),Padmini Kolhapure (17),43,Father-Daughter Romance,Blockbuster
+Disco Dancer,1982,6.4,Mithun Chakraborty (32),Kim (22),10,Romance,Blockbuster
+Prem Rog,1982,7.2,Rishi Kapoor (30),Padmini Kolhapure (17),13,Romance,Blockbuster
+Namak Halaal,1982,7.2,Amitabh Bachchan (40),Smita Patil (27),13,Romance,Blockbuster
+Coolie,1983,6.5,Amitabh Bachchan (41),Rati Agnihotri (23),18,Romance,Blockbuster
+Andha Kanoon,1983,6.5,Rajinikanth (33),Hema Malini (35),-2,Romance,Super Hit
+Himmatwala,1983,5.6,Jeetendra (41),Sridevi (20),21,Father-Daughter Romance,Blockbuster
+Betaab,1983,6.9,Sunny Deol (27),Amrita Singh (25),2,Romance,Blockbuster
+Tohfa,1984,5.8,Jeetendra (42),Sridevi (21),21,Father-Daughter Romance,Blockbuster
+Sharaabi,1984,7.4,Amitabh Bachchan (42),Jaya Prada (22),20,Father-Daughter Romance,Super Hit
+Maqsad,1984,5.9,Rajesh Khanna (42),Sridevi (21),21,Father-Daughter Romance,Super Hit
+Ram Teri Ganga Maili,1985,6,Rajiv Kapoor (23),Mandakini (22),1,Romance,Blockbuster
+Mard,1985,6.2,Amitabh Bachchan (43),Amrita Singh (27),16,Romance,Blockbuster
+Geraftaar,1985,6.1,Amitabh Bachchan (43),Poonam Dhillon (23),20,Father-Daughter Romance,Super Hit
+Nagina,1986,7,Rishi Kapoor (34),Sridevi (23),11,Romance,Blockbuster
+Karma,1986,7.2,Dilip Kumar (64),Nutan (50),14,Romance,Blockbuster
+Naam,1986,7.2,Sanjay Dutt (27),Amrita Singh (28),-1,Romance,Blockbuster
+Mr. India,1987,7.7,Anil Kapoor (31),Sridevi (24),7,Romance,Blockbuster
+Hukumat,1987,6.1,Dharmendra (52),Rati Agnihotri (27),25,Father-Daughter Romance,Blockbuster
+Tezaab,1988,7.1,Anil Kapoor (32),Madhuri Dixit (21),11,Romance,Blockbuster
+Shahenshah,1988,6,Amitabh Bachchan (46),Meenakshi Seshadri (25),21,Father-Daughter Romance,Super Hit
+Qayamat Se Qayamat Tak,1988,8,Aamir Khan (23),Juhi Chawla (21),2,Romance,Super Hit
+Maine Pyar Kiya,1989,7.3,Salman Khan (24),Bhagyashree (20),4,Romance,Blockbuster
+Ram Lakhan,1989,6.7,Jackie Shroff (32),Madhuri Dixit (22),10,Romance,Blockbuster
+Tridev,1989,6.8,Sunny Deol (33),Madhuri Dixit (22),11,Romance,Blockbuster
+Dil,1990,7,Aamir Khan (25),Madhuri Dixit (23),2,Romance,Super Hit
+Ghayal,1990,7.6,Sunny Deol (34),Meenakshi Seshadri (27),7,Romance,Blockbuster
+Baaghi,1990,6.1,Salman Khan (25),Nagma (16),9,Romance,Hit
+Saajan,1991,7.2,Salman Khan (26),Madhuri Dixit (24),2,Romance,Blockbuster
+Hum,1991,6.9,Amitabh Bachchan (49),Kimi Katkar (26),23,Father-Daughter Romance,Super Hit
+Saudagar,1991,7.1,Dilip Kumar (69),Raakhee (44),25,Father-Daughter Romance,Super Hit
+Beta,1992,6.4,Anil Kapoor (36),Madhuri Dixit (25),11,Romance,Blockbuster
+Khuda Gawah,1992,7.2,Amitabh Bachchan (50),Sridevi (29),21,Father-Daughter Romance,Super Hit
+Deewana,1992,6.8,Shah Rukh Khan (27),Divya Bharti (18),9,Romance,Super Hit
+Aankhen,1993,6.7,Govinda (30),Ritu Shivpuri (18),12,Romance,Blockbuster
+Khalnayak,1993,7.3,Sanjay Dutt (34),Madhuri Dixit (26),8,Romance,Blockbuster
+Darr,1993,7.7,Shah Rukh Khan (28),Juhi Chawla (26),2,Romance,Blockbuster
+Hum Aapke Hain Koun..!,1994,7.4,Salman Khan (29),Madhuri Dixit (27),2,Romance,Blockbuster
+Mohra,1994,7.2,Akshay Kumar (27),Raveena Tandon (20),7,Romance,Blockbuster
+Raja Babu,1994,6.5,Govinda (31),Karisma Kapoor (20),11,Romance,Super Hit
+Dilwale Dulhania Le Jayenge,1995,8,Shah Rukh Khan (30),Kajol (21),9,Romance,Blockbuster
+Karan Arjun,1995,6.8,Salman Khan (30),Kajol (21),9,Romance,Blockbuster
+Raja,1995,5.3,Sanjay Kapoor (30),Madhuri Dixit (28),2,Romance,Blockbuster
+Raja Hindustani,1996,6.1,Aamir Khan (31),Karisma Kapoor (22),9,Romance,Blockbuster
+Agni Sakshi,1996,6.2,Nana Patekar (45),Manisha Koirala (26),19,Romance,Super Hit
+Border,1997,7.9,Sunny Deol (41),Pooja Bhatt (23),18,Romance,Blockbuster
+Dil To Pagal Hai,1997,7,Shah Rukh Khan (32),Madhuri Dixit (30),2,Romance,Blockbuster
+Ishq,1997,6.8,Aamir Khan (32),Juhi Chawla (30),2,Romance,Super Hit
+Kuch Kuch Hota Hai,1998,7.5,Shah Rukh Khan (33),Kajol (24),9,Romance,Blockbuster
+Dil Se..,1998,7.5,Shah Rukh Khan (33),Manisha Koirala (28),5,Romance,Flop
+Ghulam,1998,7.1,Aamir Khan (33),Rani Mukerji (20),13,Romance,Hit
+Hum Saath-Saath Hain,1999,6.2,Salman Khan (34),Sonali Bendre (24),10,Romance,Blockbuster
+Biwi No.1,1999,5.7,Salman Khan (34),Karisma Kapoor (25),9,Romance,Super Hit
+Sarfarosh,1999,8,Aamir Khan (34),Sonali Bendre (24),10,Romance,Super Hit
+Kaho Naa... Pyaar Hai,2000,6.8,Hrithik Roshan (26),Ameesha Patel (24),2,Romance,Blockbuster
+Mohabbatein,2000,7,Shah Rukh Khan (35),Aishwarya Rai (27),8,Romance,Blockbuster
+Mission Kashmir,2000,6.5,Sanjay Dutt (41),Preity Zinta (25),16,Romance,Average
+Gadar: Ek Prem Katha,2001,7.2,Sunny Deol (45),Ameesha Patel (25),20,Father-Daughter Romance,Blockbuster
+Kabhi Khushi Kabhie Gham...,2001,7.4,Shah Rukh Khan (36),Kajol (27),9,Romance,Blockbuster
+Lagaan,2001,8.1,Aamir Khan (36),Gracy Singh (21),15,Romance,Hit
+Devdas,2002,7.5,Shah Rukh Khan (37),Aishwarya Rai (29),8,Romance,Hit
+Raaz,2002,6.5,Dino Morea (27),Bipasha Basu (23),4,Romance,Super Hit
+Company,2002,8,Ajay Devgn (33),Manisha Koirala (32),1,Romance,Semi-Hit
+Koi... Mil Gaya,2003,7.1,Hrithik Roshan (29),Preity Zinta (28),1,Romance,Blockbuster
+Kal Ho Naa Ho,2003,7.9,Shah Rukh Khan (38),Preity Zinta (28),10,Romance,Hit
+Munna Bhai M.B.B.S.,2003,8.1,Sanjay Dutt (44),Gracy Singh (23),21,Father-Daughter Romance,Super Hit
+Veer-Zaara,2004,7.8,Shah Rukh Khan (39),Preity Zinta (29),10,Romance,Blockbuster
+Main Hoon Na,2004,7,Shah Rukh Khan (39),Sushmita Sen (29),10,Romance,Super Hit
+Dhoom,2004,6.6,Abhishek Bachchan (28),Esha Deol (23),5,Romance,Super Hit
+No Entry,2005,5.6,Salman Khan (40),Bipasha Basu (26),14,Romance,Blockbuster
+Bunty Aur Babli,2005,6.2,Abhishek Bachchan (29),Rani Mukerji (27),2,Romance,Super Hit
+Black,2005,8.1,Amitabh Bachchan (63),Rani Mukerji (27),36,Father-Daughter Romance,Super Hit
+Dhoom 2,2006,6.5,Hrithik Roshan (32),Aishwarya Rai (33),-1,Romance,Blockbuster
+Lage Raho Munna Bhai,2006,8,Sanjay Dutt (47),Vidya Balan (27),20,Father-Daughter Romance,Blockbuster
+Krrish,2006,6.4,Hrithik Roshan (32),Priyanka Chopra (24),8,Romance,Blockbuster
+Om Shanti Om,2007,6.6,Shah Rukh Khan (42),Deepika Padukone (21),21,Father-Daughter Romance,Blockbuster
+Chak De! India,2007,8.1,Shah Rukh Khan (42),Vidya Malvade (35),7,Coach-Player,Blockbuster
+Welcome,2007,6.9,Akshay Kumar (40),Katrina Kaif (24),16,Romance,Blockbuster
+Ghajini,2008,7.2,Aamir Khan (43),Asin (23),20,Father-Daughter Romance,Blockbuster
+Rab Ne Bana Di Jodi,2008,7.2,Shah Rukh Khan (43),Anushka Sharma (20),23,Father-Daughter Romance,Blockbuster
+Singh Is Kinng,2008,5.7,Akshay Kumar (41),Katrina Kaif (25),16,Romance,Super Hit
+3 Idiots,2009,8.4,Aamir Khan (44),Kareena Kapoor (29),15,Romance,Blockbuster
+Love Aaj Kal,2009,6.7,Saif Ali Khan (39),Deepika Padukone (23),16,Romance,Super Hit
+Ajab Prem Ki Ghazab Kahani,2009,6.3,Ranbir Kapoor (27),Katrina Kaif (26),1,Romance,Super Hit
+Dabangg,2010,6.2,Salman Khan (45),Sonakshi Sinha (23),22,Father-Daughter Romance,Blockbuster
+Golmaal 3,2010,5.5,Ajay Devgn (41),Kareena Kapoor (30),11,Romance,Blockbuster
+Raajneeti,2010,7.1,Ranbir Kapoor (28),Katrina Kaif (27),1,Romance,Blockbuster
+Bodyguard,2011,4.6,Salman Khan (46),Kareena Kapoor (31),15,Romance,Blockbuster
+Ready,2011,4.8,Salman Khan (46),Asin (26),20,Father-Daughter Romance,Blockbuster
+Ra.One,2011,4.6,Shah Rukh Khan (46),Kareena Kapoor (31),15,Romance,Super Hit
+Ek Tha Tiger,2012,5.5,Salman Khan (47),Katrina Kaif (29),18,Romance,Blockbuster
+Rowdy Rathore,2012,5.7,Akshay Kumar (45),Sonakshi Sinha (25),20,Father-Daughter Romance,Blockbuster
+Jab Tak Hai Jaan,2012,6.7,Shah Rukh Khan (47),Katrina Kaif (29),18,Romance,Hit
+Dhoom 3,2013,5.4,Aamir Khan (48),Katrina Kaif (30),18,Romance,Blockbuster
+Chennai Express,2013,6,Shah Rukh Khan (48),Deepika Padukone (27),21,Father-Daughter Romance,Blockbuster
+Krrish 3,2013,5.2,Hrithik Roshan (39),Priyanka Chopra (31),8,Romance,Blockbuster
+PK,2014,8.1,Aamir Khan (49),Anushka Sharma (26),23,Father-Daughter Romance,Blockbuster
+Kick,2014,5.3,Salman Khan (49),Jacqueline Fernandez (29),20,Father-Daughter Romance,Blockbuster
+Happy New Year,2014,4.9,Shah Rukh Khan (49),Deepika Padukone (28),21,Father-Daughter Romance,Blockbuster
+Bajrangi Bhaijaan,2015,8.1,Salman Khan (50),Kareena Kapoor (35),15,Romance,Blockbuster
+Prem Ratan Dhan Payo,2015,4.3,Salman Khan (50),Sonam Kapoor (30),20,Father-Daughter Romance,Blockbuster
+Bajirao Mastani,2015,7.2,Ranveer Singh (30),Deepika Padukone (29),1,Romance,Hit
+Sultan,2016,7,Salman Khan (51),Anushka Sharma (28),23,Father-Daughter Romance,Blockbuster
+Dangal,2016,8.3,Aamir Khan (51),Sakshi Tanwar (43),8,Romance,Blockbuster
+Kabali,2016,6.1,Rajinikanth (66),Radhika Apte (31),35,Father-Daughter Romance,Average
+Baahubali 2: The Conclusion,2017,8.2,Prabhas (38),Anushka Shetty (36),2,Romance,Blockbuster
+Tiger Zinda Hai,2017,5.9,Salman Khan (52),Katrina Kaif (34),18,Romance,Blockbuster
+Golmaal Again,2017,5,Ajay Devgn (48),Parineeti Chopra (29),19,Romance,Blockbuster
+Sanju,2018,7.6,Ranbir Kapoor (36),Sonam Kapoor (33),3,Romance,Blockbuster
+Padmaavat,2018,7,Ranveer Singh (33),Deepika Padukone (32),1,Romance,Blockbuster
+Simmba,2018,5.6,Ranveer Singh (33),Sara Ali Khan (23),10,Romance,Blockbuster
+War,2019,6.5,Hrithik Roshan (45),Vaani Kapoor (31),14,Romance,Blockbuster
+Kabir Singh,2019,7,Shahid Kapoor (38),Kiara Advani (27),11,Romance,Blockbuster
+Uri: The Surgical Strike,2019,8.2,Vicky Kaushal (31),Yami Gautam (31),0,Romance,Blockbuster
+Tanhaji: The Unsung Warrior,2020,7.5,Ajay Devgn (51),Kajol (46),5,Romance,Blockbuster
+Sooryavanshi,2021,6,Akshay Kumar (54),Katrina Kaif (38),16,Romance,Super Hit
+'83,2021,7.4,Ranveer Singh (36),Deepika Padukone (35),1,Romance,Disaster
+Brahmastra Part One - Shiva,2022,5.5,Ranbir Kapoor (40),Alia Bhatt (29),11,Romance,Hit
+K.G.F: Chapter 2,2022,8.2,Yash (36),Srinidhi Shetty (30),6,Romance,Blockbuster
+The Kashmir Files,2022,8.3,Anupam Kher (67),Pallavi Joshi (53),14,Family,Blockbuster
+Jawan,2023,7,Shah Rukh Khan (58),Nayanthara (39),19,Father-Daughter Romance,Blockbuster
+Animal,2023,6.2,Ranbir Kapoor (41),Triptii Dimri (30),11,Romance,Blockbuster
+Pathaan,2023,5.8,Shah Rukh Khan (58),Deepika Padukone (37),21,Father-Daughter Romance,Blockbuster
+Stree 2,2024,6.9,Rajkummar Rao (40),Shraddha Kapoor (37),3,Romance,Blockbuster
+Bhool Bhulaiyaa 3,2024,6.1,Kartik Aaryan (34),Vidya Balan (45),-11,Romance,Super Hit
+Fighter,2024,6.5,Hrithik Roshan (51),Deepika Padukone (38),13,Romance,Super Hit
+Shaitaan,2024,6.8,Akshay Kumar (57),Nimrat Kaur (42),15,Romance,Super Hit
+Crew,2024,5.9,Tabu (53),Kareena Kapoor (44),9,Romance,Hit`;
+
+    document.addEventListener('DOMContentLoaded', () => {
+        // 1. DATA PARSING (Only including rows with a romantic relationship)
+        const rawData = d3.csvParse(csvData, d => {
+            const ageGap = parseFloat(d['Age Gap (Years)']);
+            const relationship = d['Romance/Family Type'];
+            if (isNaN(ageGap) || !relationship.toLowerCase().includes('romance')) return null;
+
+            const actorFull = d['Lead Actor Age at Release'];
+            const actressFull = d['Lead Actress Age at Release'];
+            
+            return {
+                filmName: d['Film Name'],
+                year: +d['Year'],
+                rating: +d['IMDb Rating'],
+                actorName: actorFull.split('(')[0].trim(),
+                actorFull: actorFull,
+                actressFull: actressFull,
+                ageGap: ageGap,
+                verdict: d['Verdict'].trim(),
+            };
+        }).filter(d => d);
+
+        // 2. UI ELEMENTS & STATE
+        const buttons = document.querySelectorAll('.control-btn');
+        const resetZoomBtn = document.getElementById('reset-zoom-btn');
+        const actorFilter = document.getElementById('actor-filter');
+        const tooltip = d3.select('#tooltip');
+        let currentMode = 'verdict';
+
+        // 3. CHART SETUP
+        const container = document.getElementById('visualization');
+        const margin = {top: 20, right: 30, bottom: 60, left: 60};
+        
+        let width = container.clientWidth - margin.left - margin.right;
+        let height = container.clientHeight - margin.top - margin.bottom;
+
+        const svg = d3.select('#visualization').append('svg')
+            .attr('width', '100%').attr('height', '100%')
+            .attr('viewBox', `0 0 ${container.clientWidth} ${container.clientHeight}`);
+
+        // Zoom/Pan target rect (invisible, catches all mouse events)
+        const zoomRect = svg.append('rect')
+            .attr('width', container.clientWidth).attr('height', container.clientHeight)
+            .style('fill', 'none').style('pointer-events', 'all');
+
+        const g = svg.append('g').attr('transform', `translate(${margin.left},${margin.top})`);
+        
+        g.append('defs').append('clipPath').attr('id', 'clip')
+            .append('rect').attr('width', width).attr('height', height);
+
+        const linesGroup = g.append('g').attr('clip-path', 'url(#clip)').style('opacity', 0);
+        const dotsGroup = g.append('g').attr('clip-path', 'url(#clip)');
+        const hoverLine = g.append('line').attr('class', 'hover-line').style('opacity', 0);
+
+        // 4. SCALES & DATA FOR LINES
+        const x = d3.scaleLinear().domain(d3.extent(rawData, d => d.year)).nice().range([0, width]);
+        const y = d3.scaleLinear().domain(d3.extent(rawData, d => d.ageGap)).nice().range([height, 0]);
+        let currentX = x;
+        let currentY = y;
+
+        // Color Scales
+        const uniqueVerdicts = [...new Set(rawData.map(d => d.verdict))].sort();
+        const colorVerdict = d3.scaleOrdinal(d3.schemePaired).domain(uniqueVerdicts);
+        const colorRating = d3.scaleSequential(d3.interpolateRdYlGn).domain(d3.extent(rawData, d => d.rating));
+
+        // Frequent Actors for 'By Actor' mode (Top 6)
+        const actorCounts = d3.rollups(rawData, v => v.length, d => d.actorName).sort((a,b) => b[1] - a[1]);
+        const frequentActors = actorCounts.slice(0, 6).map(d => d[0]);
+        const colorActor = d3.scaleOrdinal(d3.schemeCategory10).domain(frequentActors).unknown('#ccc');
+        
+        const frequentActorData = d3.groups(rawData, d => d.actorName)
+            .filter(([key, value]) => frequentActors.includes(key))
+            .map(([key, value]) => [key, value.sort((a, b) => a.year - b.year)]);
+        
+        // Line Generator for 'By Actor' mode
+        const lineGenerator = d3.line()
+            .x(d => currentX(d.year))
+            .y(d => currentY(d.ageGap));
+
+        // 5. AXES
+        const xAxis = g => g.attr('transform', `translate(0,${height})`)
+            .call(d3.axisBottom(x).ticks(width / 80).tickFormat(d3.format('d')))
+            .call(g => g.select('.domain').remove())
+            .call(g => g.selectAll('.tick line').clone().attr('y2', -height).attr('stroke-opacity', 0.1));
+
+        const yAxis = g => g.call(d3.axisLeft(y).ticks(height / 40))
+            .call(g => g.select('.domain').remove())
+            .call(g => g.selectAll('.tick line').clone().attr('x2', width).attr('stroke-opacity', 0.1));
+
+        let gx = g.append('g').call(xAxis);
+        let gy = g.append('g').call(yAxis);
+
+        g.append('text').attr('class', 'axis-label').attr('text-anchor', 'middle').attr('x', width / 2).attr('y', height + margin.bottom - 15).text('Release Year');
+        g.append('text').attr('class', 'axis-label').attr('text-anchor', 'middle').attr('transform', 'rotate(-90)').attr('y', -margin.left + 15).attr('x', -height / 2).text('Age Gap (Years)');
+
+        // 6. DATA POINTS (CIRCLES)
+        const dots = dotsGroup.selectAll('circle').data(rawData).join('circle')
+            .attr('cx', d => x(d.year)).attr('cy', d => y(d.ageGap))
+            .attr('r', 6).attr('fill-opacity', 0.7).attr('stroke', '#fff').attr('stroke-width', 1);
+
+        // 7. ZOOM & PAN IMPLEMENTATION
+        const zoom = d3.zoom()
+            .scaleExtent([0.5, 40])
+            .extent([[0, 0], [width, height]])
+            .translateExtent([[0, 0], [width, height]])
+            .on('zoom', (event) => {
+                const transform = event.transform;
+                currentX = transform.rescaleX(x);
+                currentY = transform.rescaleY(y);
+
+                gx.call(xAxis.scale(currentX));
+                gy.call(yAxis.scale(currentY));
+
+                dots.attr('cx', d => currentX(d.year)).attr('cy', d => currentY(d.ageGap));
+                
+                lineGenerator.x(d => currentX(d.year)).y(d => currentY(d.ageGap));
+                linesGroup.selectAll('path').attr('d', d => lineGenerator(d[1]));
+
+                tooltip.style('opacity', 0);
+                hoverLine.style('opacity', 0);
+            });
+        
+        zoomRect.call(zoom);
+        // Custom double-click for zoom in/out (preventing default D3 zoom reset)
+        zoomRect.on("dblclick.zoom", null);
+        zoomRect.on('dblclick', (event) => {
+            event.preventDefault();
+            // Shift+Double-click zooms out (scale factor < 1)
+            const scaleFactor = event.shiftKey ? 0.7 : 1.4;
+            zoomRect.transition().duration(500).call(zoom.scaleBy, scaleFactor);
+        });
+
+        // Reset button
+        resetZoomBtn.addEventListener('click', () => {
+            zoomRect.transition().duration(750).call(zoom.transform, d3.zoomIdentity);
+        });
+        
+        // 8. INTERACTIVITY & TOOLTIP
+        dots.on('mouseover', function(event, d) {
+                tooltip.transition().duration(200).style('opacity', .95);
+                tooltip.html(`
+                    <div class="font-bold text-base mb-1">${d.filmName} (${d.year})</div>
+                    <strong>Actors:</strong> ${d.actorFull} & ${d.actressFull}<br>
+                    <strong>Age Gap:</strong> ${d.ageGap} years<br>
+                    <strong>Verdict:</strong> ${d.verdict}<br>
+                    <strong>IMDb Rating:</strong> ${d.rating}
+                `);
+                const [cx, cy] = [d3.select(this).attr('cx'), d3.select(this).attr('cy')];
+                hoverLine.style('opacity', 1).attr('x1', 0).attr('y1', cy).attr('x2', cx).attr('y2', cy);
+            })
+            .on('mousemove', (event) => {
+                // Adjust tooltip position to stay near cursor
+                tooltip.style('left', (event.pageX + 15) + 'px').style('top', (event.pageY - 28) + 'px');
+            })
+            .on('mouseout', () => {
+                tooltip.transition().duration(500).style('opacity', 0);
+                hoverLine.style('opacity', 0);
+            });
+
+        // 9. ACTOR FILTER
+        const allActors = [...new Set(rawData.map(d => d.actorName))].sort();
+        allActors.forEach(actor => {
+            const option = document.createElement('option');
+            option.value = actor;
+            option.text = actor;
+            actorFilter.appendChild(option);
+        });
+        
+        actorFilter.addEventListener('change', () => {
+            const selectedActor = actorFilter.value;
+            // Filter dots
+            dots.style('display', d => (selectedActor === 'all' || d.actorName === selectedActor) ? 'block' : 'none');
+            // Filter lines (only visible in 'actor' mode)
+            linesGroup.selectAll('path')
+                .style('display', d => (currentMode === 'actor' && (selectedActor === 'all' || d[0] === selectedActor)) ? 'block' : 'none');
+        });
+
+        // 10. LEGEND & MODE SWITCHING
+        const updateChart = (mode) => {
+            currentMode = mode;
+            buttons.forEach(btn => {
+                btn.classList.toggle('active-btn', btn.id.startsWith(mode));
+                btn.classList.toggle('inactive-btn', !btn.id.startsWith(mode));
+            });
+            
+            let colorScale;
+            const isActorMode = mode === 'actor';
+            
+            // Toggle lines visibility
+            linesGroup.transition().duration(500).style('opacity', isActorMode ? 1 : 0);
+
+            if (isActorMode) {
+                colorScale = d => colorActor(d.actorName);
+            } else if (mode === 'rating') {
+                colorScale = d => colorRating(d.rating);
+            } else { // verdict
+                colorScale = d => colorVerdict(d.verdict);
+            }
+            dots.transition().duration(500).attr('fill', colorScale);
+            
+            // Draw/Update lines for Actor mode
+            linesGroup.selectAll('path').data(frequentActorData, d => d[0]).join('path')
+                .attr('class', 'actor-line')
+                .transition().duration(500)
+                .attr('stroke', d => colorActor(d[0]))
+                .attr('d', d => lineGenerator(d[1]));
+            
+            // Legend generation
+            const legendContainer = d3.select('#color-legend');
+            legendContainer.html('');
+
+            if (mode === 'verdict' || mode === 'actor') {
+                legendContainer.attr('class', 'flex flex-wrap justify-center items-center gap-x-4 gap-y-2');
+                const dataDomain = (mode === 'verdict') ? uniqueVerdicts : [...frequentActors, 'Other'];
+                const colorMap = (mode === 'verdict') ? colorVerdict : colorActor;
+                const legendItems = legendContainer.selectAll('div').data(dataDomain).enter().append('div').attr('class', 'flex items-center');
+                legendItems.append('span').attr('class', 'legend-color-box').style('background-color', d => colorMap(d));
+                legendItems.append('span').text(d => d);
+            } else if (mode === 'rating') {
+                legendContainer.attr('class', 'flex items-center gap-x-2');
+                legendContainer.append('span').attr('class', 'font-semibold').text('IMDb Rating:');
+                legendContainer.append('span').text(d3.min(rawData, d => d.rating).toFixed(1));
+
+                const gradId = 'rating-gradient';
+                const defs = legendContainer.append('svg').attr('height', 20).attr('width', 150).append('defs');
+                const grad = defs.append('linearGradient').attr('id', gradId).attr('x1', '0%').attr('y1', '0%').attr('x2', '100%').attr('y2', '0%');
+                // The stops for the continuous gradient legend
+                grad.selectAll('stop').data([
+                    {offset: "0%", color: colorRating.range()[0]},
+                    {offset: "50%", color: colorRating(d3.mean(d3.extent(rawData, d => d.rating)))},
+                    {offset: "100%", color: colorRating.range()[1]}
+                ]).enter().append('stop').attr('offset', d => d.offset).attr('stop-color', d => d.color);
+
+
+                legendContainer.select('svg').append('rect').attr('width', 150).attr('height', 15).style('fill', `url(#${gradId})`).attr('class', 'rounded');
+                legendContainer.append('span').text(d3.max(rawData, d => d.rating).toFixed(1));
+            }
+        };
+
+        document.getElementById('verdict-btn').addEventListener('click', () => updateChart('verdict'));
+        document.getElementById('rating-btn').addEventListener('click', () => updateChart('rating'));
+        document.getElementById('actor-btn').addEventListener('click', () => updateChart('actor'));
+
+        // Initial chart draw
+        updateChart('verdict');
+
+        // Responsive resize (optional, but good practice)
+        window.addEventListener('resize', () => {
+            width = container.clientWidth - margin.left - margin.right;
+            height = container.clientHeight - margin.top - margin.bottom;
+
+            d3.select('#visualization svg').attr('viewBox', `0 0 ${container.clientWidth} ${container.clientHeight}`);
+            zoomRect.attr('width', container.clientWidth).attr('height', container.clientHeight);
+            g.attr('transform', `translate(${margin.left},${margin.top})`);
+            
+            x.range([0, width]);
+            y.range([height, 0]);
+
+            gx.call(xAxis.scale(x));
+            gy.call(yAxis.scale(y));
+            dots.attr('cx', d => x(d.year)).attr('cy', d => y(d.ageGap));
+
+            // Reset zoom on resize for clean view
+            zoom.extent([[0, 0], [width, height]]).translateExtent([[0, 0], [width, height]]);
+            zoomRect.transition().duration(0).call(zoom.transform, d3.zoomIdentity);
+        });
+    });
+</script>
+
+</body>
+</html>
